@@ -2,6 +2,8 @@
 
 ## Non publié
 
+- Réglages, section Agenda : une option masque le bouton « Planifier dans l'agenda » des fiches (tiers, contact,
+  projet, documents). Il reste affiché par défaut.
 - Synchronisation : les événements sans durée (note ou e-mail consigné sur un document, signature, relance) ne partent
   plus sur les téléphones, comme les événements automatiques. Ils s'y affichaient en lignes d'une minute alors que le
   calendrier les masquait déjà. Ceux créés sur le téléphone, importés ou dans une série restent.
