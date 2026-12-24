@@ -2,6 +2,8 @@
 
 ## Non publié
 
+- Compte-rendu : réglage « Proposer le compte-rendu à la fin d'un rendez-vous » (oui par défaut). Décoché, le calendrier
+  n'affiche plus l'encart « Rendez-vous terminé » ; le compte-rendu s'écrit toujours depuis la carte du rendez-vous.
 - Messagerie : un mail qui propose un rendez-vous affiche ses dates au-dessus de son texte, avec « libre » ou « occupé ».
   Un clic sur une date cale le rendez-vous (sujet du mail, tiers, contact et documents reconnus, rappel par défaut),
   sans formulaire et sans écrire à personne. La ligne propose ensuite « Confirmer par mail » (réponse déjà rédigée, à
