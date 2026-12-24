@@ -1841,6 +1841,7 @@ function dolical_calendar_config(User $user, array $calendarUsers, array $calend
         'dayEnd'          => min(24, max(1, getDolGlobalInt('DOLICAL_DAY_END_HOUR', 19))),
         'showWeekends'    => getDolGlobalInt('DOLICAL_SHOW_WEEKENDS', 1),
         'monthMaxEvents'  => min(20, max(1, getDolGlobalInt('DOLICAL_MONTH_MAX_EVENTS', 3))),
+        'monthThirdparty' => getDolGlobalInt('DOLICAL_MONTH_SHOW_THIRDPARTY'),
         'dragPageDelay'   => min(5000, max(500, getDolGlobalInt('DOLICAL_DRAG_PAGE_DELAY', 1500))),
         'hideAuto'        => getDolGlobalInt('DOLICAL_HIDE_AUTO_EVENTS', 1),
         // The relaunches of ReedCRM : the choice of the person, kept by the server since his phone follows it

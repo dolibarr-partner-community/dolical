@@ -2,6 +2,8 @@
 
 ## Non publié
 
+- Calendrier : réglage « Afficher le tiers dans la vue Mois » (désactivé par défaut). Le nom du tiers de chaque
+  événement s'affiche sous son libellé, comme dans les vues Jour, Semaine et Liste ; l'infobulle le reprend en entier.
 - Messagerie : un mail qui propose un rendez-vous affiche ses dates au-dessus de son texte, avec « libre » ou « occupé ».
   Un clic sur une date cale le rendez-vous (sujet du mail, tiers, contact et documents reconnus, rappel par défaut),
   sans formulaire et sans écrire à personne. La ligne propose ensuite « Confirmer par mail » (réponse déjà rédigée, à
