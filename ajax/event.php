@@ -153,7 +153,8 @@ if ($view === 'form') {
     $teamAgendas   = dolical_team_agendas($user);
     $eventTypes    = getDolGlobalString('AGENDA_USE_EVENT_TYPE') ? dolical_get_event_types() : [];
     $isNew         = ($event === null);
-    $canAssignAll  = $user->hasRight('agenda', 'allactions', 'create');
+    // The agenda of the event is chosen in the form when the user plans in the agendas of others
+    $canAssignAll  = dolical_access_others($user, 'plan');
 
     // Values of the form : the event, its clone, or what the calendar was clicked on
     if ($source !== null) {
@@ -193,7 +194,7 @@ if ($view === 'form') {
         }
         // The agenda of the column clicked : a person, or a team agenda
         $ownerId = GETPOSTINT('user');
-        if ($ownerId === 0 || !$canAssignAll || (!isset($calendarUsers[$ownerId]) && !isset($teamAgendas[$ownerId]))) {
+        if ($ownerId === 0 || !dolical_access_can_plan($user, $ownerId) || (!isset($calendarUsers[$ownerId]) && !isset($teamAgendas[$ownerId]))) {
             $ownerId = (int) $user->id;
         }
         $formValues = [
@@ -214,6 +215,11 @@ if ($view === 'form') {
             'elements'   => array_filter(explode(',', GETPOST('elements', 'alphanohtml'))),
             'note'       => '',
         ];
+        // A column planned for some types only : the form starts with the first of them, the default type would be refused
+        $planTypes = $ownerId !== (int) $user->id && getDolGlobalString('AGENDA_USE_EVENT_TYPE') ? dolical_access_plan_types($user, $ownerId) : null;
+        if (!empty($planTypes) && !in_array($formValues['type_code'], $planTypes, true)) {
+            $formValues['type_code'] = reset($planTypes);
+        }
         // From a mail (sent by POST, never in an address) : its subject as title, its correspondents as contacts,
         // its Message-ID kept on the event
         $formValues['label'] = dol_trunc(trim(preg_replace('/\s+/', ' ', GETPOST('label', 'alphanohtml'))), 255, 'right', 'UTF-8', 1);
@@ -256,6 +262,11 @@ if ($view === 'form') {
             $formValues['fullday']  = 0;
             $formValues['mailDate'] = $chosen;
         }
+    }
+
+    // A copy goes in the agenda of the event copied only when the user plans in it, else in his own
+    if ($isNew && $source !== null && $canAssignAll && !dolical_access_can_plan($user, (int) $formValues['owner_id'], (string) $formValues['type_code'])) {
+        $formValues['owner_id'] = (int) $user->id;
     }
 
     // What comes from the browser or from a cloned event is kept only when the user may see it
