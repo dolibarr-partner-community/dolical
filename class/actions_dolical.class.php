@@ -18,8 +18,9 @@
 /**
  * \file    class/actions_dolical.class.php
  * \ingroup dolical
- * \brief   Hooks of DoliCal : a button on the cards of Dolibarr to plan an event already linked to them, and the
- *          private events of the others kept out of the agenda of Dolibarr
+ * \brief   Hooks of DoliCal : a button on the cards of Dolibarr to plan an event already linked to them, the private
+ *          events of the others kept out of the agenda of Dolibarr, and the events seen in full through the shared
+ *          agendas, open to the user there
  */
 
 /**
@@ -51,6 +52,14 @@ class ActionsDoliCal
      * @var string|null String displayed by executeHook() immediately after return
      */
     public ?string $resprints;
+
+    /**
+     * What the monthly, weekly and daily calendars of Dolibarr had for their filters before the first hook of their
+     * query took them off, to give back before the last one
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $calendarFilters = null;
 
     /**
      * Element of each card, as the calendar links it, by context of hook
@@ -492,11 +501,14 @@ class ActionsDoliCal
     }
 
     /**
-     * A private event of someone else does not open in the agenda of Dolibarr either : its card, its documents and its
-     * information tabs refuse it when they check the rights, before any action
+     * The card of an event and its information tab : refused for a private event of someone else, and opened, for
+     * reading, to whoever sees the event in full through an agenda shared to him. The files tab is left to the core,
+     * and so is any page where another module also answers to this check
      *
-     * @param  array $parameters Hook metadatas (features, object or objectid, tableandshare, etc...)
-     * @return int               0 ; the access is refused by results['result'] = 0
+     * @param  array<string, mixed> $parameters Hook metadatas (features, object or objectid, tableandshare, etc...)
+     * @return int                              1 when the event is opened by a share (the core then does no other test,
+     *                                          the ones it makes were done here), else 0 ; a refusal is given by
+     *                                          results['result'] = 0
      */
     public function restrictedArea(array $parameters): int
     {
@@ -506,10 +518,14 @@ class ActionsDoliCal
         if ($features !== 'agenda' || strpos((string) ($parameters['tableandshare'] ?? ''), 'actioncomm') !== 0 || !isModEnabled('dolical')) {
             return 0;
         }
-        // The card gives the event, loaded with its people ; its tabs give its id
+        // The card gives the event, loaded with its people ; its tabs give its id, which must be one number
         $event = $parameters['object'] ?? null;
         if (!($event instanceof ActionComm)) {
-            $id = (int) ($parameters['objectid'] ?? 0);
+            $raw = $parameters['objectid'] ?? 0;
+            if (!is_int($raw) && !(is_string($raw) && ctype_digit($raw))) {
+                return 0;
+            }
+            $id = (int) $raw;
             if ($id <= 0) {
                 return 0;
             }
@@ -523,38 +539,109 @@ class ActionsDoliCal
         require_once __DIR__ . '/../lib/dolical.lib.php';
         if (dolical_is_hidden_from($user, $event)) {
             $this->results = ['result' => 0];
+
+            return 0;
         }
 
-        return 0;
+        // The tab of the files is left to the core : its download page has no hook, so the files would be listed to be
+        // refused
+        if (preg_match('#/comm/action/document\.php$#', (string) ($_SERVER['SCRIPT_NAME'] ?? ''))) {
+            return 0;
+        }
+        // Returning 1 replaces what the other modules have answered : a refusal of theirs would be lost, whether they run
+        // before or after this one. Alone with such a hook, this module may open the card
+        if (!$this->isAloneOnRestrictedArea()) {
+            return 0;
+        }
+
+        return dolical_core_may_open($user, $event, $parameters) ? 1 : 0;
     }
 
     /**
-     * The list of the events of Dolibarr leaves out the private events of the others : it shows their title
+     * Whether no other module has a restrictedArea hook in the contexts of the page. If one has, it is named in the
+     * log : the events shared are then not opened, for no refusal of that module to be lost
      *
-     * @param  array        $parameters Hook metadatas (context, etc...)
-     * @param  CommonObject $object     Current object
-     * @param  string|null  $action     Current action
-     * @return int                      0
+     * @return bool
+     */
+    private function isAloneOnRestrictedArea(): bool
+    {
+        global $hookmanager;
+
+        $others = [];
+        if (is_object($hookmanager) && is_array($hookmanager->hooksSorted)) {
+            foreach ($hookmanager->hooksSorted as $modules) {
+                foreach ($modules as $key => $instance) {
+                    if (is_object($instance) && $instance !== $this && method_exists($instance, 'restrictedArea')) {
+                        $others[preg_replace('/^\d+:/', '', (string) $key)] = true;
+                    }
+                }
+            }
+        } else {
+            $others['unknown'] = true;
+        }
+        if ($others !== []) {
+            dol_syslog(__METHOD__ . ' the shared events are not opened in the agenda of Dolibarr : restrictedArea also hooked by ' . implode(', ', array_keys($others)), LOG_INFO);
+        }
+
+        return $others === [];
+    }
+
+    /**
+     * Whether an object of a calendar is an event of the table of the events : not a birthday, a holiday or an event of
+     * an external calendar, which borrow the class
+     *
+     * @param  mixed $event Object of the calendar
+     * @return bool
+     */
+    private function isNativeEvent($event): bool
+    {
+        return $event instanceof ActionComm && is_numeric($event->id) && !in_array((string) $event->type, ['birthdate', 'holiday', 'icalevent'], true);
+    }
+
+    /**
+     * The list of the events of Dolibarr leaves out the private events of the others : it shows their title. And it
+     * adds the events seen in full through the agendas shared
+     *
+     * @param  array<string, mixed> $parameters Hook metadatas (context, etc...)
+     * @param  CommonObject         $object     Current object
+     * @param  string|null          $action     Current action
+     * @return int                              0
      */
     public function printFieldListWhere(array $parameters, $object, ?string $action): int
     {
-        global $user;
+        global $user, $filter, $filtert, $usergroup;
 
         if (!in_array('agendalist', explode(':', $parameters['context']), true) || !isModEnabled('dolical')) {
             return 0;
         }
         require_once __DIR__ . '/../lib/dolical.lib.php';
-        $this->resprints = ' AND ' . dolical_private_visible_sql($user);
+        $sql = ' AND ' . dolical_private_visible_sql($user);
+
+        // The core restricts the list to the events of the user, in the lines that follow this hook : the page took
+        // his id as the person asked for, and it is that condition that is replaced by this one, when the user has an
+        // agenda shared in full
+        if ($filter !== 'mine' && (string) $filtert === (string) $user->id && dolical_core_widens($user)) {
+            $visible = dolical_core_visible_sql($user, true);
+            if ($visible !== '') {
+                $filtert   = '-1';
+                $usergroup = 0;
+                $sql       = ' AND ' . $visible;
+            }
+        }
+        $this->resprints = $sql;
 
         return 0;
     }
 
     /**
      * The tab « Events » of the third parties, contacts, projects and documents leaves out the private events of the
-     * others (core/lib/company.lib.php, show_actions_done())
+     * others (core/lib/company.lib.php, show_actions_done()), and shows the ones seen in full through the agendas
+     * shared. The core keeps the events of the user alone, by a condition it writes after the filters : this one is
+     * written again the same way, found in the query, and replaced by a wider one, with the restriction of the core to
+     * the third parties of the user. Found nowhere, the query stays as it is
      *
-     * @param  array $parameters Hook metadatas (context, sql, etc...)
-     * @return int               0
+     * @param  array<string, mixed> $parameters Hook metadatas (context, sql, etc...)
+     * @return int                              0
      */
     public function showActionsDoneListWhere(array $parameters): int
     {
@@ -564,9 +651,172 @@ class ActionsDoliCal
             return 0;
         }
         require_once __DIR__ . '/../lib/dolical.lib.php';
+
+        if (isset($parameters['sql']) && is_string($parameters['sql']) && dolical_core_widens($user)) {
+            $shared = dolical_core_detail_sql($user);
+            $own    = natural_search('a.fk_user_action', (string) $user->id, 1);
+            $at     = $own === '' ? false : strrpos($parameters['sql'], $own);
+            if ($shared !== '' && $at !== false) {
+                // The condition of the core without its ' AND ' : the owner, as before, or a way in more
+                $inner             = preg_replace('/^\s*AND\s+/', '', $own);
+                $shared            = '(' . $shared . dolical_core_thirdparty_sql($user) . ')';
+                $parameters['sql'] = substr($parameters['sql'], 0, $at) . ' AND ((' . $inner . ') OR ' . $shared . ')' . substr($parameters['sql'], $at + strlen($own));
+            }
+        }
         $this->resprints = ' AND ' . dolical_private_visible_sql($user);
 
         return 0;
+    }
+
+    /**
+     * The name of an event of the agenda of Dolibarr is a link only for the events of the user (or all of them, with the
+     * right to read the others). One that the user opens through the agendas shared to him gets its link, for the same
+     * checks as the card (dolical_core_may_open, reading), and only where the card is opened (no other module with a
+     * restrictedArea hook). Birthdays, holidays and events of external calendars are never linked. Nothing else changes.
+     * The page must have started a hook of this module (the list, the calendars, the tabs Events) : the manager runs the
+     * hooks of every context it knows
+     *
+     * @param  array<string, mixed> $parameters Hook metadatas (id, getnomurl, by reference)
+     * @param  CommonObject         $object     Current object
+     * @param  string|null          $action     Current action
+     * @return int                              0
+     */
+    public function getNomUrl(array $parameters, $object, ?string $action): int
+    {
+        global $user;
+        static $memo = [];
+        static $enabled = null;
+
+        if (!isset($parameters['getnomurl']) || !is_string($parameters['getnomurl']) || strpos($parameters['getnomurl'], '<a ') !== false
+            || !$this->isNativeEvent($object) || empty($object->id) || !isModEnabled('dolical')) {
+            return 0;
+        }
+        require_once __DIR__ . '/../lib/dolical.lib.php';
+        // Nothing is shared to the user : nothing to read from the database
+        if ($enabled === null) {
+            $enabled = dolical_core_widens($user) && dolical_core_detail_sql($user) !== '' && $this->isAloneOnRestrictedArea();
+        }
+        if (!$enabled) {
+            return 0;
+        }
+        $id = (int) $object->id;
+        if (!isset($memo[$id])) {
+            $event     = new ActionComm($this->db);
+            $memo[$id] = $event->fetch($id) > 0 && dolical_core_may_open($user, $event, ['object' => $event, 'mode' => 'read']);
+        }
+        if ($memo[$id]) {
+            // The same address as the core writes, in the same place
+            $parameters['getnomurl'] = '<a href="' . dol_escape_htmltag(DOL_URL_ROOT . '/comm/action/card.php?id=' . $id) . '">' . $parameters['getnomurl'] . '</a>';
+        }
+
+        return 0;
+    }
+
+    /**
+     * The block of the generated files of the card of an event lists files that the core does not let a person download
+     * when the event is opened by a share (the download page has no hook), and offers to generate one : it is left out
+     * for the events of the others that the user does not read by his own rights
+     *
+     * @param  array<string, mixed> $parameters Hook metadatas (modulepart, modulesubdir, etc...)
+     * @return int                              1 to replace the block by nothing, else 0
+     */
+    public function showDocuments(array $parameters): int
+    {
+        global $user, $object;
+
+        if ((string) ($parameters['modulepart'] ?? '') !== 'actions' || !($object instanceof ActionComm) || !isModEnabled('dolical')) {
+            return 0;
+        }
+        require_once __DIR__ . '/../lib/dolical.lib.php';
+        if ((string) $object->id !== (string) ($parameters['modulesubdir'] ?? '') || !dolical_core_widens($user) || dolical_is_event_mine($user, $object)) {
+            return 0;
+        }
+        $this->resprints = '';
+
+        return 1;
+    }
+
+    /**
+     * The monthly, weekly and daily calendars of Dolibarr (comm/action/index.php) keep the events of the user alone : the
+     * page takes his id as the person asked for, and writes the condition in the query between this hook and the next
+     * one (printFieldListFrom). A user with an agenda shared in full has this condition replaced, there, by a wider one :
+     * here the person asked for is taken off, there it is given back with the new condition
+     *
+     * The calendar per user (peruser.php) and the one per type (pertype.php) are left as they are : the first draws a
+     * column for each person that a query of its own chooses, without any hook ; the second has no hook where a
+     * condition can be written
+     *
+     * @param  array<string, mixed> $parameters Hook metadatas (context, etc...)
+     * @param  CommonObject         $object     Current object
+     * @param  string|null          $action     Current action
+     * @return int                              0
+     */
+    public function printFieldListSelect(array $parameters, $object, ?string $action): int
+    {
+        global $user, $filter, $filtert, $usergroup;
+
+        $this->calendarFilters = null;
+        if (!$this->isMonthlyCalendar($parameters) || $filter === 'mine' || (string) $filtert !== (string) $user->id) {
+            return 0;
+        }
+        require_once __DIR__ . '/../lib/dolical.lib.php';
+        if (!dolical_core_widens($user) || dolical_core_visible_sql($user, false) === '') {
+            return 0;
+        }
+        $this->calendarFilters = ['filtert' => $filtert, 'usergroup' => $usergroup];
+        $filtert               = '-1';
+        $usergroup             = 0;
+
+        return 0;
+    }
+
+    /**
+     * The conditions of the user on the events of the calendars of Dolibarr, written as a join on the table of the
+     * types, which the query already holds once for each event : the join can only keep the events that satisfy it
+     *
+     * @param  array<string, mixed> $parameters Hook metadatas (context, etc...)
+     * @param  CommonObject         $object     Current object
+     * @param  string|null          $action     Current action
+     * @return int                              0
+     */
+    public function printFieldListFrom(array $parameters, $object, ?string $action): int
+    {
+        global $user, $filtert, $usergroup, $sql;
+
+        // Taken off by the hook before this one : given back, the page reads them again further
+        if ($this->calendarFilters === null || !$this->isMonthlyCalendar($parameters)) {
+            return 0;
+        }
+        $filtert               = $this->calendarFilters['filtert'];
+        $usergroup             = $this->calendarFilters['usergroup'];
+        $this->calendarFilters = null;
+
+        // The join is written on the table of the events, which must be the last one of the query : with a table of
+        // resources after it, or any other change of the page, the core is left to decide
+        if (!is_string($sql) || preg_match('/' . preg_quote(MAIN_DB_PREFIX, '/') . 'actioncomm as a\s*$/', $sql) !== 1) {
+            dol_syslog(__METHOD__ . ' the query of the calendar does not end with the table of the events : not widened', LOG_INFO);
+
+            return 0;
+        }
+        require_once __DIR__ . '/../lib/dolical.lib.php';
+        $visible = dolical_core_visible_sql($user, false);
+        if ($visible !== '') {
+            $this->resprints = ' INNER JOIN ' . MAIN_DB_PREFIX . 'c_actioncomm as dolical_core ON dolical_core.id = a.fk_action AND ' . $visible;
+        }
+
+        return 0;
+    }
+
+    /**
+     * Whether the hook is called by the monthly, weekly or daily calendar of Dolibarr
+     *
+     * @param  array<string, mixed> $parameters Hook metadatas (context, etc...)
+     * @return bool
+     */
+    private function isMonthlyCalendar(array $parameters): bool
+    {
+        return isModEnabled('dolical') && in_array('agenda', explode(':', (string) ($parameters['context'] ?? '')), true)
+            && preg_match('#/comm/action/index\.php$#', (string) ($_SERVER['SCRIPT_NAME'] ?? '')) === 1;
     }
 
     /**
@@ -588,7 +838,7 @@ class ActionsDoliCal
         }
 
         $isNative = function ($event): bool {
-            return $event instanceof ActionComm && is_numeric($event->id) && !in_array((string) $event->type, ['birthdate', 'holiday', 'icalevent'], true);
+            return $this->isNativeEvent($event);
         };
         $ids = [];
         foreach ($eventarray as $events) {

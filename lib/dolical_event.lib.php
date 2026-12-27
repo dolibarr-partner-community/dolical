@@ -241,13 +241,15 @@ function dolical_longest_event(): int
  *
  * An event belongs to a person when he owns it or is one of the users assigned to it, as in the native
  * agenda, and to a team agenda when it was put in it. The events of the other people and of the team agendas are
- * only given to a user allowed to read them. A private event he neither owns, wrote nor takes part in comes as a busy
- * slot only (dolical_masked_event()).
+ * only given to a user allowed to read them. A private event he neither owns, wrote nor takes part in, and an event of
+ * agendas he sees as availabilities only, come as a busy slot (dolical_masked_event()) ; the second kind is left out
+ * when a search or a filter of the type, third party or project is set.
  *
  * The other modules, by the context 'dolicalcalendar' : printFieldListFrom and printFieldListWhere add to the query
  * (table actioncomm as a), as in the agenda of Dolibarr ; completeDolicalEvents gets the events by reference, keyed by
- * their id, to complete them (cssClass : CSS classes of the event in the calendar). What they add to a private event
- * of someone else is left out after them.
+ * their id, to complete them (cssClass : CSS classes of the event in the calendar), and the ids of the events that are
+ * going to be masked (parameter 'masked' : the private events of someone else and the ones seen as availabilities
+ * only). What they add to a masked event is left out after them.
  *
  * @param  User  $user    Current user
  * @param  int   $start   Start of the period, timestamp included
@@ -260,10 +262,23 @@ function dolical_fetch_events(User $user, int $start, int $end, array $userIds, 
 {
     global $db, $hookmanager;
 
-    if (!dolical_can_read_all($user)) {
+    // His own agenda only when he reaches no agenda of others, whatever was asked
+    if (!dolical_access_others($user, 'read')) {
         $userIds = [(int) $user->id];
     }
-    $keys      = array_values(array_filter(array_map('intval', $userIds)));
+    // The entry "every agenda" of the substitutes is no agenda : a browser that sends it gets nothing for it
+    $keys      = array_values(array_filter(array_map('intval', $userIds), function ($key) {
+        return $key !== 0 && $key !== DOLICAL_ALL_AGENDAS;
+    }));
+    // The agendas he sees, his own always : an agenda shared to him is asked for like any other, and a share is not
+    // checked by the calendar when it is not shown (a link, an old choice). Nothing to compute with the right on
+    // the events of everyone
+    $allRead = dolical_access_all($user, 'read');
+    if (!$allRead) {
+        $keys = array_values(array_filter($keys, function ($key) use ($user) {
+            return $key === (int) $user->id || dolical_access_level($user, $key) >= DOLICAL_LEVEL_AVAILABILITY;
+        }));
+    }
     $userIds   = array_values(array_filter($keys, function ($key) {
         return $key > 0;
     }));
@@ -451,12 +466,49 @@ function dolical_fetch_events(User $user, int $start, int $end, array $userIds, 
         $events[$id]['interventionKept'] = $kept;
     }
 
-    $canEditAll = $user->hasRight('agenda', 'allactions', 'create');
-    $canEditMy  = $user->hasRight('agenda', 'myactions', 'create');
-    $hidden     = [];
+    // Filtered on what an event seen as a busy slot hides (title, place, type, third party, project) : left out, as the
+    // private ones are, else the slot found would tell what it is
+    $filtered = !empty($filters['search']) || !empty($filters['types']) || !empty($filters['socid']) || !empty($filters['projectid']);
+    $hidden   = [];
     foreach ($events as $id => $event) {
-        $owned                       = $event['ownerId'] == $user->id || $event['authorId'] == $user->id;
-        $events[$id]['editable']     = $canEditAll || ($canEditMy && $owned);
+        // A share limited to some types of event shows nothing of the others : not even a busy slot
+        if (!$allRead && dolical_event_unseen($user, $event)) {
+            unset($events[$id]);
+            continue;
+        }
+        // The agendas shared to the user show him an event as a busy slot, unless it is in an agenda he sees in full
+        if (!$allRead && dolical_event_seen_as_busy($user, $event)) {
+            if ($filtered) {
+                unset($events[$id]);
+                continue;
+            }
+            $hidden[$id] = false;
+        }
+        // Mine when I own it or wrote it, else the agenda it is organized in : its team agenda, or its owner
+        $owned     = $event['ownerId'] == $user->id || $event['authorId'] == $user->id;
+        $agendaKey = (int) $event['ownerId'];
+        foreach ($event['userIds'] ?? [] as $key) {
+            if ((int) $key < 0) {
+                $agendaKey = (int) $key;
+            }
+        }
+        $events[$id]['editable']     = dolical_access_can_plan($user, $owned ? (int) $user->id : $agendaKey, $event['typeCode']);
+        // The columns of an event : the agendas where the user has a level for its type, where a share limits him by type
+        if (!$allRead) {
+            $columns = dolical_event_columns($user, $event, $events[$id]['editable']);
+            // None of the agendas asked is left : the event is in none of the columns drawn, a busy slot of nothing
+            // (the agenda that gave it is not shown, or gives nothing for its type)
+            $asked = array_intersect($event['userIds'], $keys);
+            if (empty($columns) || (!empty($asked) && empty(array_intersect($columns, $keys)))) {
+                unset($events[$id], $hidden[$id]);
+                continue;
+            }
+            // Its owner is one of them : the first one seen when he is not
+            if ($columns !== $event['userIds'] && !in_array((int) $event['ownerId'], $columns, true) && in_array((int) $event['ownerId'], $event['userIds'], true)) {
+                $events[$id]['ownerId'] = (int) $columns[0];
+            }
+            $events[$id]['userIds'] = $columns;
+        }
         $events[$id]['contacts']     = $event['contacts'] ?? 0;
         $events[$id]['tally']        = $event['tally'] ?? ['yes' => 0, 'maybe' => 0, 'no' => 0, 'pending' => 0];
         // An object even when empty : the browser reads it as a map of the answers by user
@@ -468,17 +520,87 @@ function dolical_fetch_events(User $user, int $start, int $end, array $userIds, 
         }
         unset($events[$id]['authorId']);
     }
+    if (empty($events)) {
+        return [];
+    }
 
-    // The other modules complete the events, by reference
+    // The other modules complete the events, by reference ; they are told which ones will be masked
     $hookParameters['events'] = &$events;
+    $hookParameters['masked'] = array_keys($hidden);
     $hookmanager->executeHooks('completeDolicalEvents', $hookParameters);
 
-    // The private events of the others : their slot only, whatever was added to them
-    foreach (array_keys($hidden) as $id) {
-        $events[$id] = dolical_masked_event($events[$id], $keys);
+    // The private events of the others and the ones of an agenda seen as availabilities : their slot only, whatever was
+    // added to them
+    foreach ($hidden as $id => $isPrivate) {
+        $events[$id] = dolical_masked_event($events[$id], $keys, $isPrivate);
     }
 
     return array_values($events);
+}
+
+/**
+ * Whether an event does not come to the user at all : none of the agendas it is in gives him anything for its type
+ * (shares limited to other types), and it is not his own. Only for a user without the right on the events of everyone
+ *
+ * @param  User  $user  Current user
+ * @param  array<string, mixed> $event Event of dolical_fetch_events() : 'ownerId', 'authorId', 'userIds', 'typeCode'
+ * @return bool
+ */
+function dolical_event_unseen(User $user, array $event): bool
+{
+    if ($event['ownerId'] == $user->id || $event['authorId'] == $user->id || in_array((int) $user->id, $event['userIds'], true)) {
+        return false;
+    }
+    foreach (array_merge([(int) $event['ownerId']], $event['userIds']) as $key) {
+        if ((int) $key !== 0 && dolical_access_level($user, (int) $key, $event['typeCode']) >= DOLICAL_LEVEL_AVAILABILITY) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * The agendas an event shows in for the user : where a share limits him by type, only the ones he has a level in for the
+ * type of the event, else it would be a busy slot in the column of an agenda it tells nothing about. The others are kept as
+ * they are, and so is the owner of an event the user may change
+ *
+ * @param  User  $user     Current user
+ * @param  array<string, mixed> $event Event of dolical_fetch_events() : 'ownerId', 'userIds', 'typeCode'
+ * @param  bool  $editable Whether the user may change the event
+ * @return int[]
+ */
+function dolical_event_columns(User $user, array $event, bool $editable): array
+{
+    return array_values(array_filter($event['userIds'], function ($key) use ($user, $event, $editable) {
+        $key = (int) $key;
+
+        return $key === 0 || $key === (int) $user->id || ($editable && $key === (int) $event['ownerId']) || !dolical_access_is_typed($user, $key)
+            || dolical_access_level($user, $key, $event['typeCode']) >= DOLICAL_LEVEL_AVAILABILITY;
+    }));
+}
+
+/**
+ * Whether an event comes to the user as a busy slot : none of the agendas it is in is seen in full, and it is not his
+ * own (he owns it, wrote it or takes part in it). Only for a user without the right on the events of everyone
+ *
+ * @param  User  $user  Current user
+ * @param  array<string, mixed> $event Event of dolical_fetch_events() : 'ownerId', 'authorId', 'userIds' (people and team agendas)
+ * @return bool
+ */
+function dolical_event_seen_as_busy(User $user, array $event): bool
+{
+    if ($event['ownerId'] == $user->id || $event['authorId'] == $user->id || in_array((int) $user->id, $event['userIds'], true)) {
+        return false;
+    }
+    foreach (array_merge([(int) $event['ownerId']], $event['userIds']) as $key) {
+        // The level for the type of the event : a share may be for one type only
+        if ((int) $key !== 0 && dolical_access_level($user, (int) $key, $event['typeCode']) >= DOLICAL_LEVEL_DETAIL) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /**
@@ -496,19 +618,15 @@ function dolical_find_conflicts(User $user, int $start, int $end, array $userIds
 {
     global $db, $langs;
 
-    $canReadAll = dolical_can_read_all($user);
-    // People only : a team agenda (negative key) is never taken
-    $userIds    = array_values(array_filter(array_map('intval', $userIds), function ($userId) {
-        return $userId > 0;
+    // People only, a team agenda (negative key) is never taken : himself, and the ones whose agenda he sees
+    $userIds = array_values(array_filter(array_map('intval', $userIds), function ($userId) use ($user) {
+        return $userId > 0 && ($userId === (int) $user->id || dolical_access_level($user, $userId) >= DOLICAL_LEVEL_AVAILABILITY);
     }));
-    if (!$canReadAll) {
-        $userIds = array_values(array_intersect($userIds, [(int) $user->id]));
-    }
     if (empty($userIds) || $end <= $start) {
         return [];
     }
 
-    $sql  = 'SELECT a.id, a.label, a.datep, a.datep2, a.fulldayevent, r.fk_element as user_id';
+    $sql  = 'SELECT a.id, a.label, a.datep, a.datep2, a.fulldayevent, r.fk_element as user_id, ca.code as type_code';
     $sql .= ' FROM ' . MAIN_DB_PREFIX . 'actioncomm as a';
     $sql .= ' INNER JOIN ' . MAIN_DB_PREFIX . "actioncomm_resources as r ON r.fk_actioncomm = a.id AND r.element_type = 'user'";
     $sql .= ' LEFT JOIN ' . MAIN_DB_PREFIX . 'c_actioncomm as ca ON ca.id = a.fk_action';
@@ -534,14 +652,21 @@ function dolical_find_conflicts(User $user, int $start, int $end, array $userIds
         }
         $db->free($resql);
     }
-    // A private event of someone else takes the slot without its title : the form says « busy »
+    // A private event of someone else takes the slot without its title, as the one of an agenda seen without its
+    // events : the form says « busy »
     $hidden = array_flip(dolical_hidden_events($user, array_column($rows, 'id')));
     foreach ($rows as $obj) {
         $datep       = (int) $db->jdate($obj->datep);
+        // Nothing of it for the types the shares of this person's agenda do not give
+        if ((int) $obj->user_id !== (int) $user->id && dolical_access_level($user, (int) $obj->user_id, (string) $obj->type_code) < DOLICAL_LEVEL_AVAILABILITY) {
+            continue;
+        }
+        $masked      = isset($hidden[(int) $obj->id])
+            || ((int) $obj->user_id !== (int) $user->id && dolical_access_level($user, (int) $obj->user_id, (string) $obj->type_code) < DOLICAL_LEVEL_DETAIL);
         $conflicts[] = [
             'userId' => (int) $obj->user_id,
             'name'   => $names[(int) $obj->user_id] ?? ('#' . $obj->user_id),
-            'label'  => isset($hidden[(int) $obj->id]) ? '' : dol_html_entity_decode((string) $obj->label, ENT_QUOTES | ENT_HTML5),
+            'label'  => $masked ? '' : dol_html_entity_decode((string) $obj->label, ENT_QUOTES | ENT_HTML5),
             'start'  => $datep,
             'end'    => $obj->datep2 ? (int) $db->jdate($obj->datep2) : $datep,
             'allDay' => !empty($obj->fulldayevent),
@@ -1472,6 +1597,48 @@ function dolical_restore_contact_answers(ActionComm $event): bool
 }
 
 /**
+ * The type an event is written with : the one asked when the agenda uses the types of event and it is active, the one
+ * the event has when it is not (an existing event), else the generic "Other"
+ *
+ * @param  string      $asked   Code of the type asked
+ * @param  string|null $current Code of the type of the event already written, null for a new one
+ * @return string               Code of the type
+ */
+function dolical_event_type_for(string $asked, ?string $current = null): string
+{
+    $typeCode = 'AC_OTH';
+    if (getDolGlobalString('AGENDA_USE_EVENT_TYPE')) {
+        if (isset(dolical_get_event_types()[$asked])) {
+            $typeCode = $asked;
+        } elseif ($current !== null && $current !== '') {
+            $typeCode = $current;
+        }
+    }
+
+    return $typeCode;
+}
+
+/**
+ * The types a user plans in an agenda when an event of another type is asked there : the event is refused, it does not
+ * fall back in his own agenda. Only where a share limits him by type
+ *
+ * @param  User   $user       Current user
+ * @param  int    $ownerKey   Agenda asked
+ * @param  int    $currentKey Agenda the event is in (the user's own for a new one)
+ * @param  string $type       Code of the type of the event
+ * @return string[]|null      The codes of the types planned, null when there is nothing to refuse
+ */
+function dolical_event_plan_only(User $user, int $ownerKey, int $currentKey, string $type): ?array
+{
+    if ($ownerKey === $currentKey || $ownerKey === (int) $user->id) {
+        return null;
+    }
+    $types = dolical_access_plan_types($user, $ownerKey);
+
+    return !empty($types) && !dolical_access_can_plan($user, $ownerKey, $type) ? $types : null;
+}
+
+/**
  * Create or update an event from the form of the calendar, with its people and its linked elements
  *
  * @param  ActionComm $event Event, new or loaded with its resources
@@ -1509,16 +1676,11 @@ function dolical_save_event(ActionComm $event, array $data, User $user): int
         return -1;
     }
 
+    // The type it had : planning it takes the right on the old type and on the new one
+    $oldType = $isNew ? null : (string) $event->type_code;
+
     // Type : the dictionary when the agenda uses it, the generic "Other" otherwise
-    $typeCode = 'AC_OTH';
-    if (getDolGlobalString('AGENDA_USE_EVENT_TYPE')) {
-        $types = dolical_get_event_types();
-        if (isset($types[$data['type_code']])) {
-            $typeCode = $data['type_code'];
-        } elseif (!$isNew && !empty($event->type_code)) {
-            $typeCode = $event->type_code;
-        }
-    }
+    $typeCode = dolical_event_type_for((string) $data['type_code'], $isNew ? null : (string) $event->type_code);
     // An automatic event keeps its type, the form never offers it
     if ($isNew || $event->type !== 'systemauto') {
         $cactioncomm = new CActionComm($db);
@@ -1526,6 +1688,12 @@ function dolical_save_event(ActionComm $event, array $data, User $user): int
             $event->type_id   = $cactioncomm->id;
             $event->type_code = $cactioncomm->code;
         }
+    }
+
+    // Another type of an event in an agenda planned by type : the new type must be planned there too
+    if (!$isNew && $oldType !== (string) $event->type_code && !dolical_access_can_retype($user, $event, (string) $oldType)) {
+        $event->error = $langs->trans('NotEnoughPermissions');
+        return -1;
     }
 
     // A third party or a project chosen for the event must be one the user may see ; the ones already there stay
@@ -1558,8 +1726,18 @@ function dolical_save_event(ActionComm $event, array $data, User $user): int
     $currentAgenda = $isNew ? 0 : dolical_event_agenda((int) $event->id);
     $agendaId      = 0;
     $ownerKey      = (int) $data['owner_id'];
-    if (!$user->hasRight('agenda', 'allactions', 'create')) {
-        // Without the right on the events of others, an event stays mine, or in its team agenda
+    $currentKey    = $isNew ? (int) $user->id : ($currentAgenda > 0 ? dolical_agenda_key($currentAgenda) : (int) $event->userownerid);
+    // An agenda planned for other types only : said, not left to the fallback in the own agenda
+    $planTypes = dolical_event_plan_only($user, $ownerKey, $currentKey, (string) $event->type_code);
+    if ($planTypes !== null) {
+        $labels = dolical_get_event_types();
+        $event->error = $langs->transnoentitiesnoconv('DoliCalPlanOnlyTypes', implode(', ', array_map(function ($code) use ($labels) {
+            return dol_html_entity_decode((string) ($labels[$code]['label'] ?? $code), ENT_QUOTES | ENT_HTML5);
+        }, $planTypes)));
+        return -1;
+    }
+    if (!dolical_access_can_plan($user, $currentKey, $oldType ?? (string) $event->type_code) || !dolical_access_can_plan($user, $ownerKey, (string) $event->type_code)) {
+        // Without the right on both agendas, an event stays mine, or in its team agenda
         $agendaId = $currentAgenda;
         $ownerId  = $agendaId > 0 ? 0 : (int) ($isNew ? $user->id : ($event->userownerid ?: $user->id));
     } elseif ($ownerKey < 0 && isset(dolical_team_agenda_rows()[dolical_agenda_from_key($ownerKey)])) {
@@ -1721,9 +1899,10 @@ function dolical_move_event(ActionComm $event, int $start, int $end, bool $allDa
     $agendaKey = $agendaId > 0 ? dolical_agenda_key($agendaId) : (int) $event->userownerid;
     $switch    = $fromUser !== 0 && $toUser !== 0 && $fromUser !== $toUser;
 
-    // Without the right on the events of others, an event stays in its agenda, as in the form : its owner's, or its
-    // team agenda, and none is written in a team agenda
-    if ($switch && ($fromUser === $agendaKey || $fromUser < 0 || $toUser < 0) && !$user->hasRight('agenda', 'allactions', 'create')) {
+    // Without the right on both agendas, an event stays in its agenda, as in the form : its owner's, or its team
+    // agenda, and none is written in a team agenda
+    $allowed = dolical_access_can_plan($user, $fromUser, (string) $event->type_code) && dolical_access_can_plan($user, $toUser, (string) $event->type_code);
+    if ($switch && ($fromUser === $agendaKey || $fromUser < 0 || $toUser < 0) && !$allowed) {
         $event->error = $langs->trans('NotEnoughPermissions');
         return -1;
     }
@@ -1834,7 +2013,7 @@ function dolical_calendar_config(User $user, array $calendarUsers, array $calend
         // The endpoints keep the token of the session (NOTOKENRENEWAL) : the one to send them is the current one
         'token'           => currentToken(),
         'currentUser'     => (int) $user->id,
-        'canReadAll'      => dolical_can_read_all($user),
+        'canReadAll'      => dolical_access_others($user, 'read'),
         'canCreate'       => dolical_can_create($user),
         'defaultView'     => isset($views[$defaultView]) ? $defaultView : 'week',
         'dayStart'        => min(23, max(0, getDolGlobalInt('DOLICAL_DAY_START_HOUR', 8))),
@@ -1863,7 +2042,7 @@ function dolical_calendar_config(User $user, array $calendarUsers, array $calend
         'embed'           => $embed,
         // The line of a proposal whose block is to place, and whether it goes in the agenda of someone else
         'planLine'        => $interventions ? GETPOSTINT('plan') : 0,
-        'planForOthers'   => $interventions && dolical_can_read_all($user) && $user->hasRight('agenda', 'allactions', 'create'),
+        'planForOthers'   => $interventions && dolical_access_others($user, 'read') && dolical_access_others($user, 'plan'),
         'i18n' => [
             'today'          => $langs->transnoentities('Today'),
             'allDay'         => $langs->transnoentities('DoliCalAllDay'),
