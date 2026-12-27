@@ -292,9 +292,16 @@ function dolical_caldav_url(): string
 function dolical_caldav_calendar_users(User $user): array
 {
     $ids = [(int) $user->id];
-    if (dolical_can_read_all($user)) {
-        $chosen = array_filter(array_map('intval', explode(',', (string) ($user->conf->DOLICAL_CALDAV_SHARED ?? ''))));
-        $ids    = array_merge($ids, array_intersect($chosen, array_keys(dolical_get_calendar_users($user))));
+    // The phones follow the rights of the module Agenda alone until the agendas shared to someone reach them (#197)
+    if (!dolical_access_all($user, 'read')) {
+        return $ids;
+    }
+    $chosen = array_filter(array_map('intval', explode(',', (string) ($user->conf->DOLICAL_CALDAV_SHARED ?? ''))));
+    $shown  = dolical_get_calendar_users($user);
+    foreach ($chosen as $id) {
+        if (isset($shown[$id])) {
+            $ids[] = $id;
+        }
     }
 
     return array_values(array_unique($ids));
@@ -309,7 +316,8 @@ function dolical_caldav_calendar_users(User $user): array
  */
 function dolical_caldav_calendar_teams(User $user): array
 {
-    if (!dolical_can_read_all($user)) {
+    // The phones follow the rights of the module Agenda alone until the agendas shared to someone reach them (#197)
+    if (!dolical_access_all($user, 'read')) {
         return [];
     }
     $chosen = array_map('dolical_agenda_from_key', array_map('intval', explode(',', (string) ($user->conf->DOLICAL_CALDAV_SHARED ?? ''))));
@@ -344,7 +352,9 @@ function dolical_caldav_reminders_listed(User $user, int $ownerId): bool
  */
 function dolical_caldav_writable(User $user, int $ownerId): bool
 {
-    return $ownerId === (int) $user->id || (bool) $user->hasRight('agenda', 'allactions', 'create');
+    // The server of the phones ignores the shares (dolical_access_ignore_shares()) : the rights of the module Agenda alone
+    // until the shares reach them (#197)
+    return $ownerId === (int) $user->id || dolical_access_all($user, 'plan');
 }
 
 /**
@@ -1384,6 +1394,21 @@ function dolical_caldav_occurrences(array $read, int $until): array
 }
 
 /**
+ * The type of the events created from a phone or an imported file : the default type of the agenda when it uses the
+ * types, the generic "Other" otherwise (what dolical_save_event() makes of any type then)
+ *
+ * @return string Code of the type
+ */
+function dolical_caldav_type(): string
+{
+    $type = getDolGlobalString('AGENDA_USE_EVENT_TYPE_DEFAULT', 'AC_RDV');
+    // What dolical_save_event() writes of it, "Other" included when the type is no longer active
+    $asked = getDolGlobalString('AGENDA_USE_EVENT_TYPE') && isset(dolical_get_event_types()[$type]) ? $type : 'AC_RDV';
+
+    return dolical_event_type_for($asked);
+}
+
+/**
  * Create the events of an iCalendar object, sent by a phone or read from an imported file : one, or a series with
  * the dates its rule and its extra dates give, the answers already given and the alarm of the owner
  *
@@ -1430,14 +1455,13 @@ function dolical_caldav_create(User $user, string $uri, array $read, ?User $owne
     };
 
     $people = $people ?? dolical_caldav_people($read['emails'], $user, $agendaId > 0 ? 0 : (int) $owner->id, $read['names'] ?? []);
-    $types  = getDolGlobalString('AGENDA_USE_EVENT_TYPE') ? dolical_get_event_types() : [];
-    $type   = getDolGlobalString('AGENDA_USE_EVENT_TYPE_DEFAULT', 'AC_RDV');
+    $typeCode = dolical_caldav_type();
 
     $event          = new ActionComm($db);
     $event->ref_ext = dol_trunc('dav:' . $uri . '|' . $read['uid'], 255, 'right', 'UTF-8', 1);
     $data           = [
         'label'        => $read['label'] !== '' ? $read['label'] : $langs->transnoentities('DoliCalUntitled'),
-        'type_code'    => isset($types[$type]) ? $type : 'AC_RDV',
+        'type_code'    => $typeCode,
         'fullday'      => $read['fullday'] ? 1 : 0,
         'start'        => $read['start'],
         'end'          => $read['end'],
