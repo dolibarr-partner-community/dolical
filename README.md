@@ -84,11 +84,124 @@ Un agenda qui n'appartient à personne : réunions d'équipe, salons, congés de
   voient dans leur propre agenda et reçoivent les invitations, envoyées au nom de celui qui les envoie.
 - **Import** d'un agenda `.ics` dans un agenda d'équipe (bouton « Importer un .ics » de sa ligne, ou choix « Dans
   l'agenda de ») : un rendez-vous déjà présent dans l'agenda d'un collègue y est rangé plutôt que copié.
-- **Téléphones** : à cocher avec les agendas des collègues sur la page de synchronisation, sans liste de rappels.
+- **Téléphones** : à cocher avec les agendas des collègues sur la page de synchronisation, sans liste de rappels (voir
+  *Les téléphones* dans *Partage des agendas*).
 - **Prise de rendez-vous en ligne** : un agenda d'équipe peut bloquer les créneaux d'une personne.
-- **Droits** : ceux des agendas des collègues. Le voient ceux qui ont « Lire les actions des autres » ; le créent, le
+- **Droits** : ceux des agendas des collègues. Le voient ceux qui ont « Lire les actions des autres », ou à qui un
+  partage le donne (voir *Partage des agendas*) ; le créent, le
   renomment et y écrivent ceux qui ont « Créer/modifier les actions pour les autres » ; le suppriment ceux qui ont aussi
   « Supprimer les actions pour les autres ».
+
+## Partage des agendas
+
+Sans le droit Agenda « lire les actions des autres », on ne voit que son agenda. La page *DoliCal > Partage des
+agendas* (droit « Régler les partages des agendas ») donne à une personne ou à un groupe l'agenda d'une personne, d'un
+groupe ou d'un agenda d'équipe :
+
+- **Équipes** : on choisit un groupe d'utilisateurs, puis on règle ses membres entre eux, ses responsables et ses
+  planificateurs (des personnes ou des groupes, membres ou non). Le rôle ne donne rien de plus que son niveau.
+- **Autres partages** : la liste de tous les autres, avec ajout et retrait.
+- **Trois niveaux.** « Disponibilités » : les créneaux pris, affichés « Occupé » comme un événement privé (ni titre, ni
+  lieu, ni type, ni tiers, ni participants), qui ne s'ouvrent pas ; la recherche et les filtres de type, de tiers et de
+  projet les retirent. « Détail » : les événements en entier, les privés restant « Occupé » pour qui n'en fait pas
+  partie. « Planifier » : le détail, et créer, modifier, déplacer et supprimer les événements organisés dans cet agenda
+  (organisateur ou agenda d'équipe), jamais un événement privé d'autrui ; le formulaire d'un rendez-vous propose alors
+  cet agenda, et le glisser d'une colonne à l'autre demande de planifier dans les deux. Il faut en plus les droits
+  Agenda sur ses propres événements (créer et modifier, supprimer) : un partage ne les donne pas. L'auteur d'un
+  rendez-vous garde la main dessus, et sur son propre agenda seuls les droits Agenda comptent. Seule l'administration
+  donne « Planifier ».
+- **Partage par type d'événement.** Partout où l'on crée un partage (équipes, autres partages, partager mon agenda), un
+  choix « Type d'événement » : « Tous les types » par défaut, ou un type actif de l'agenda (rendez-vous, intervention…).
+  Le niveau d'une ligne ne vaut que pour les événements de son type ; les lignes se combinent et le plus haut l'emporte.
+  Par exemple « Disponibilités, tous les types » et « Détail, Intervention » sur le même agenda montrent les créneaux
+  « Occupé » et, en entier et ouvertes, les interventions. Une ligne limitée à un type ne donne rien des autres
+  événements : sans ligne « tous les types », ils ne se voient pas du tout. « Planifier » par type : créer, modifier,
+  déplacer et supprimer dans cet agenda les seuls événements de ce type ; changer le type d'un événement demande de
+  planifier l'ancien et le nouveau. Pour les membres d'une équipe, on pose une ligne par type. Un événement privé reste
+  « Occupé » quel que soit son type. Chez quelqu'un où l'on ne planifie que certains types, un événement d'un autre type
+  est refusé avec un message (il n'atterrit plus dans son propre agenda), et le formulaire part d'un type planifiable.
+  Sans l'option « types d'événement » du module Agenda de Dolibarr (tout s'enregistre alors « Autre »), les écrans ne
+  proposent que « Tous les types » et les lignes par type déjà posées restent listées (« sans effet »), retirables, mais
+  ne donnent rien. Seuls les types dont le code est en lettres, chiffres, `_`, `-` et `.` se choisissent pour un partage.
+  Les téléphones suivent les types comme le calendrier (voir *Les téléphones*). Sans partage limité à un type, rien ne change. **Réactiver le module** après la mise à jour : la table des partages reçoit une colonne
+  (les partages déjà posés valent pour tous les types).
+- Le niveau retenu est le plus haut entre les droits Agenda et tous les partages reçus. Sans aucun partage, DoliCal
+  répond comme avant.
+- **Les téléphones (CalDAV)** suivent les partages et les suppléances. Chaque agenda donne ce que son niveau donne pour le type de l'événement : le calendrier, lui, montre un événement dès qu'une de ses colonnes le donne en détail.
+  - *Les agendas proposés.* La page « Synchroniser mon téléphone » propose, en plus de ce que donne le droit Agenda « lire
+    les actions des autres », les agendas vus par un partage ou une suppléance, au moins en « disponibilités », quel que
+    soit le type : personnes et agendas d'équipe, chacun avec ce qu'il donne (« Créneaux occupés » ou « Détail », « selon le type d'événement »,
+    puis « vous pouvez y ajouter et modifier des événements » ou « lecture seule »). Les listes de rappels des collègues restent à qui lit tous les événements : un partage
+    donne des événements, pas des rappels.
+  - *Ce que le téléphone reçoit, événement par événement.* **En détail** : l'événement entier. **En disponibilités** : un
+    créneau « Occupé » marqué `CLASS:PRIVATE`, avec son identifiant (`UID`), ses dates, sa durée et « journée
+    entière » ; ni titre, ni lieu, ni description, ni participants, ni organisateur, ni tiers, ni pièce jointe, ni rappel,
+    ni compte rendu, ni lien de visio, ni lien vers l'événement, ni date de création ou de modification (pas d'en-tête Last-Modified ; l'ETag du créneau ne change qu'avec ses dates, « journée entière » ou sa disponibilité). **Type non partagé** : l'événement n'est pas là, même
+    par son adresse. **Privé d'autrui** : toujours « Occupé ». Un événement vu en détail par un agenda et en disponibilités par un autre est « Occupé » dans le second ; un événement où l'on est soi-même reste en entier. Une recherche faite sur le serveur (`REPORT`) ne trouve donc
+    jamais ce qu'un créneau cache.
+  - *Retrait.* Un partage ou une suppléance qui disparaît (ou dont la période finit) retire l'agenda ou les événements au
+    passage suivant. L'ETag d'un événement est l'empreinte de ce que le téléphone en reçoit : un événement qui passe de
+    « détail » à « disponibilités » change donc d'ETag, un événement retiré sort de la liste, et l'agenda dont le niveau
+    ou le droit de planifier change (sans qu'aucun événement ne change) change de CTag, l'empreinte des niveaux reçus y
+    étant ajoutée. Sans partage ni suppléance, rien n'est ajouté : CTag et ETags sont ceux d'avant.
+  - *Écrire.* Seulement là où l'on planifie, par agenda et par type, avec en plus les droits Agenda de la personne sur ses
+    propres événements (créer, supprimer). Dans un agenda planifié pour certains types seulement, un événement créé
+    depuis le téléphone prend le type que le serveur écrit (le type par défaut de l'agenda) : il est refusé (403) si ce
+    type n'est pas planifié ; il en va de même des rappels, au type des rappels. Un créneau « Occupé » ne se modifie, ne se
+    supprime ni ne se copie (403), un privé d'autrui non plus ; sans planifier, un agenda est en lecture seule, et où
+    l'on planifie on peut y ajouter des événements, même en disponibilités. Supprimer depuis **son propre** agenda la réunion
+    d'un autre, où l'on n'est que participante, ne fait que refuser sa participation, même en planifiant l'agenda de
+    l'autre ; la supprimer dans l'agenda de l'autre, qu'on planifie, la supprime.
+- **Les écrans de l'agenda de Dolibarr** (en lecture seulement). Qui n'a pas le droit Agenda « lire les actions des
+  autres » y voit en plus les événements qu'il voit **en détail** dans DoliCal : par un partage (de l'administration ou
+  personnel, types compris), par un rôle d'équipe, ou par une suppléance du jour. Les écrans qui suivent les partages :
+  la fiche d'un événement avec son onglet *Suivi*, la **liste**, l'onglet **Événements** des tiers, contacts, projets et
+  autres fiches, et les vues **Mois, Semaine et Jour** du calendrier. Le nom d'un événement partagé y est un lien vers
+  sa fiche, dans la liste, les calendriers, les onglets et les blocs des fiches ; jamais pour un congé, un anniversaire
+  ou un événement d'agenda externe. Ce que le cœur garde : l'onglet *Fichiers joints* (sa page de téléchargement n'a pas
+  de crochet : les fichiers y seraient listés pour être refusés), le bloc des fichiers générés de la fiche, qui est
+  retiré pour un événement ouvert par un partage (liste et bouton « Générer »), et l'onglet *Ressources*, refusé comme
+  avant. Les écrans qui ne suivent pas les partages, faute d'un crochet du cœur où écrire une condition : la vue **par
+  utilisateur** (ses colonnes sont choisies par une requête sans crochet) et la vue **par type** (aucun crochet sur ses
+  conditions), les widgets de l'accueil, l'API et les exports, qui restent aux droits Agenda. « Disponibilités » ne
+  donne rien dans ces écrans, qui ne savent pas montrer « Occupé » ; un événement privé d'autrui n'y est jamais ouvert
+  ni listé ; **Modifier, Cloner et Supprimer restent à ses droits** (la fiche ouverte par un partage les montre refusés,
+  et toute action autre que la lecture reste refusée). **Un seul module à répondre** : DoliCal n'ouvre la fiche (ni ne
+  met de lien) que s'il est le seul module à brancher la vérification d'accès de l'agenda (crochet `restrictedArea`)
+  dans les contextes de la page, avant ou après lui, car le cœur perdrait le refus de l'autre ; la ligne de journal
+  `isAloneOnRestrictedArea` nomme alors le ou les modules. Les autres conditions du cœur gardent leur effet : le tiers
+  dont on n'est pas le commercial (aussi dans les onglets *Événements*, sans « voir tous les tiers »), une autre entité,
+  le type, les dates, un filtre « mes événements ». Sans partage ni suppléance, ces écrans répondent comme avant.
+- **Connu et non corrigé**, comme pour les événements privés : les filtres d'état, des événements automatiques et des
+  relances s'appliquent aussi aux créneaux « Occupé » (un créneau peut disparaître de la vue selon l'état de
+  l'événement caché).
+- **Partager mon agenda** : la page *DoliCal > Partager mon agenda* (droits « Consulter DoliCal » et Agenda « lire ses
+  événements », pas pour un utilisateur externe) permet à chacun d'ouvrir son propre agenda à une personne ou à un
+  groupe, en « Disponibilités » ou en « Détail » (jamais « Planifier » : seule l'administration le donne). Elle
+  montre aussi, sans corbeille, les partages de l'administration qui couvrent son agenda (le sien, ou celui d'un de ses
+  groupes ou équipes). Le niveau retenu est le plus haut : un partage personnel ne peut ni retirer ni abaisser un partage
+  de l'administration. Chacun ne lit et n'écrit que ses propres partages. La page des partages de l'administration
+  liste à part les agendas ouverts par chacun : elle peut les retirer, pas les modifier.
+- **Suppléants.** Une personne absente est remplacée par une personne ou par les membres d'un groupe, pour une période
+  (premier et dernier jour, inclus, chacun facultatif ; sans aucune borne, en permanence). L'administration les règle
+  dans la carte « Suppléants » de la page des partages (toute ligne se retire) : **seule l'administration désigne les
+  suppléants**. Sur *Partager mon agenda*, la carte « Mes suppléants » est en lecture seule : les suppléants que
+  l'administration a désignés pour soi, et « Je remplace », avec la période. Pendant la période, le suppléant
+  reçoit dans DoliCal : « Planifier » sur l'agenda de la personne remplacée, tous les types ; les niveaux qu'elle tient de
+  ses partages (de l'administration et personnels), types compris ; ce que ses droits Agenda lui donnent sur les autres
+  (« lire les événements des autres » : le détail sur tous les agendas ; « créer/modifier » : planifier ; « supprimer » :
+  supprimer), par une seule entrée « tous les agendas » qui ne liste personne. **Jamais plus que la personne remplacée** :
+  sur son agenda, modifier et créer seulement si elle a « créer/modifier ses événements », supprimer seulement si elle a
+  « supprimer ses événements », lecture seule si elle n'a que « lire ses événements », rien sinon ; un partage
+  « Planifier » qu'elle tient n'arrive qu'en détail si elle n'a pas « créer/modifier ses événements ». La règle des
+  partages vaut aussi pour le suppléant : planifier ou supprimer demande ses propres droits Agenda sur ses événements.
+  Pas de chaîne : ce que la personne remplacée reçoit comme suppléante d'une autre n'est pas transmis. Rien sur son
+  propre agenda, et une personne ne se remplace pas elle-même. Le droit du cœur « tous » reste le sien : un suppléant ne
+  reçoit que les niveaux équivalents, dans DoliCal. Les événements privés de la personne remplacée restent « Occupé » pour
+  lui. L'agenda remplacé figure dans la liste des agendas, marqué « suppléance », et dans le formulaire s'il peut y
+  planifier. Les téléphones suivent les suppléants comme les partages. Supprimer la personne ou le groupe retire ses
+  lignes. **Réactiver le module** après la mise à jour : nouvelle table, rien d'autre ne change sans ligne.
+- Supprimer un utilisateur, un groupe ou un agenda d'équipe retire les partages qui le concernent.
 
 ## Invitations par e-mail
 
@@ -209,7 +322,9 @@ Un agenda qui n'appartient à personne : réunions d'équipe, salons, congés de
   n'apparaît pas.
 - Les agendas de collègues choisis sur la page s'ajoutent, chacun avec sa couleur, avec les mêmes droits que dans le
   calendrier : modifiables avec le droit natif « Créer/modifier les événements des autres »
-  (`agenda->allactions->create`), en lecture seule sinon. Un rendez-vous créé dans l'agenda d'un collègue lui
+  (`agenda->allactions->create`) ou là où un partage ou une suppléance fait planifier, en lecture seule sinon ; sans le
+  droit « lire les actions des autres », ce sont les agendas qu'un partage ou une suppléance donne (voir *Partage des
+  agendas*, *Les téléphones*). Un rendez-vous créé dans l'agenda d'un collègue lui
   appartient ; une suppression y demande le droit de supprimer ses événements (pas de refus à sa place) ; l'alarme du
   téléphone n'y devient pas un rappel (les rappels d'un collègue restent les siens).
 - Déplacer un rendez-vous d'un agenda à l'autre sur le téléphone (PUT dans le nouveau puis DELETE dans l'ancien, ou
@@ -443,6 +558,8 @@ enregistrés en entités numériques.
 | Événement | `llx_actioncomm` |
 | Collègues et contacts invités, réponses | `llx_actioncomm_resources` (`user`, `socpeople`, `answer_status`) |
 | Agendas d'équipe | table `llx_dolical_agenda` (nom, couleur) |
+| Partages des agendas | table `llx_dolical_share` (source : personne, groupe ou agenda d'équipe ; cible : personne ou groupe ; niveau ; rôle dans l'écran d'une équipe ; `fk_user_owner` : vide pour l'administration, sinon la personne qui a ouvert son propre agenda). Un partage à un groupe n'est pas copié : il suit les membres du moment |
+| Suppléants | table `llx_dolical_substitute` (la personne remplacée ; le suppléant, personne ou groupe ; premier et dernier jour, facultatifs) |
 | Blocs des interventions | table `llx_dolical_intervention` (ligne du devis, durée, événement) ; chaque bloc posé est un événement natif lié au devis |
 | Événement d'un agenda d'équipe | `llx_actioncomm_resources` (`dolical_agenda`, id de l'agenda) ; `fk_user_action` vide |
 | Premier document lié | `llx_actioncomm.fk_element` / `elementtype` (onglet *Événements* du document) |
@@ -471,7 +588,9 @@ enregistrés en entités numériques.
 ## Droits
 
 Ceux du module Agenda : lire / créer / supprimer *mes* événements ou *ceux de tous*. Le module ajoute « Consulter
-DoliCal », l'accès à sa page de configuration, et « Écrire le compte-rendu » : un participant qui ne peut pas modifier
+DoliCal », l'accès à sa page de configuration, « Régler les partages des agendas » (voir *Partage des agendas* : qui a
+ce droit peut se donner « Planifier » sur tous les agendas, donc créer, modifier et supprimer tout événement non privé
+dans DoliCal ; donné à l'administrateur seulement) et « Écrire le compte-rendu » : un participant qui ne peut pas modifier
 l'événement écrit son compte-rendu et y joint des fichiers avec ce droit (donné d'office aux nouveaux utilisateurs ;
 réactiver le module pour le voir, puis l'accorder aux utilisateurs existants qui en ont besoin).
 

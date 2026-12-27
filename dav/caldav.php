@@ -70,6 +70,7 @@ require_once DOL_DOCUMENT_ROOT . '/includes/sabre/autoload.php';
 require_once __DIR__ . '/../class/dolicalcaldavauthbackend.class.php';
 require_once __DIR__ . '/../class/dolicalcaldavbackend.class.php';
 require_once __DIR__ . '/../class/dolicalprincipalbackend.class.php';
+require_once __DIR__ . '/../lib/dolical_access.lib.php';
 
 if (!isModEnabled('dolical') || !isModEnabled('agenda') || !dolical_caldav_enabled()) {
     http_response_code(404);

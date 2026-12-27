@@ -19,7 +19,9 @@
  * \file    class/dolicalcaldavbackend.class.php
  * \ingroup dolical
  * \brief   Agendas of DoliCal for the CalDAV server of SabreDAV : the agenda of the person, and the ones of the
- *          colleagues he chose, written when he may change the events of everyone as in the calendar, else read only.
+ *          colleagues he chose among the agendas he sees (the right to read the events of everyone, or an agenda shared
+ *          to him), written where he plans as in the calendar, else read only. What the phone gets of each event is what
+ *          the calendar shows him : in full, a busy slot, or nothing.
  *          Each agenda has its list of reminders beside it (VTODO), with the same rights. Every object is a native
  *          event. The id of an agenda is the id of its person, the one of a list of reminders its opposite. The team
  *          agendas he chose come after them, with the rights of the agendas of the colleagues and no list of
@@ -89,7 +91,7 @@ class DoliCalCalDavBackend extends \Sabre\CalDAV\Backend\AbstractBackend
                     '{http://apple.com/ns/ical/}calendar-order'                          => count($people) + count(dolical_caldav_calendar_teams($this->user)) + $order + 1,
                     '{' . \Sabre\CalDAV\Plugin::NS_CALENDARSERVER . '}getctag'           => $this->ctag(-$userId),
                     '{' . \Sabre\CalDAV\Plugin::NS_CALDAV . '}supported-calendar-component-set' => new \Sabre\CalDAV\Xml\Property\SupportedCalendarComponentSet(['VTODO']),
-                    '{http://sabredav.org/ns}read-only'                                  => !dolical_caldav_writable($this->user, $userId),
+                    '{http://sabredav.org/ns}read-only'                                  => !dolical_caldav_may_create($this->user, $userId, DOLICAL_TODO_TYPE),
                 ];
             }
             $calendars[] = [
@@ -199,8 +201,11 @@ class DoliCalCalDavBackend extends \Sabre\CalDAV\Backend\AbstractBackend
     private function ctag($calendarId): string
     {
         $objects = $this->objects($calendarId);
+        // What the shares give on another agenda is part of the tag : a level, a type or the right to plan that changes
+        // is noticed, even when no event did. Nothing is added without a share, the tag stays the one of the events
+        $access = $this->isMine($calendarId) ? '' : dolical_caldav_access_tag($this->user, $this->agendaKey($calendarId));
 
-        return md5(implode(',', array_keys($objects)) . '|' . implode(',', array_column($objects, 'etag')));
+        return md5(implode(',', array_keys($objects)) . '|' . implode(',', array_column($objects, 'etag')) . ($access !== '' ? '|' . $access : ''));
     }
 
     /**
@@ -283,6 +288,10 @@ class DoliCalCalDavBackend extends \Sabre\CalDAV\Backend\AbstractBackend
         if ($object === null || $event->fetch((int) $object['event']) <= 0) {
             throw new \Sabre\DAV\Exception\NotFound('No such event');
         }
+        // A busy slot of an agenda seen as availabilities : no write goes through it
+        if (!empty($object['masked'])) {
+            throw new \Sabre\DAV\Exception\Forbidden('A busy slot is neither changed nor deleted');
+        }
         // An event of a team agenda has no owner, whatever ActionComm::fetch() guessed
         dolical_event_load_agenda($event);
 
@@ -312,7 +321,10 @@ class DoliCalCalDavBackend extends \Sabre\CalDAV\Backend\AbstractBackend
 
         $ownerId = abs((int) $calendarId);
         $listed  = (int) $calendarId < 0 ? dolical_caldav_reminders_listed($this->user, $ownerId) : in_array($ownerId, dolical_caldav_calendar_users($this->user), true);
-        if (!$listed || !dolical_caldav_writable($this->user, $ownerId)) {
+        // A list of reminders takes the events of the type of the reminders : planned for that type, where a share
+        // limits the agenda to some types
+        $writable = (int) $calendarId < 0 ? dolical_caldav_may_create($this->user, $ownerId, DOLICAL_TODO_TYPE) : dolical_caldav_writable($this->user, $ownerId);
+        if (!$listed || !$writable) {
             throw new \Sabre\DAV\Exception\Forbidden('This agenda is read only');
         }
         if ($ownerId === (int) $this->user->id) {
@@ -399,16 +411,30 @@ class DoliCalCalDavBackend extends \Sabre\CalDAV\Backend\AbstractBackend
         // The person of this agenda, or the team agenda (negative key)
         $teamId   = $this->teamOf($calendarId);
         $agendaId = $teamId > 0 ? dolical_agenda_key($teamId) : (int) $owner->id;
+        // In the agenda of someone else the event is written with the type the server gives it : planned there for that
+        // type, where a share limits the agenda to some types
+        if (!dolical_caldav_may_create($this->user, $agendaId, dolical_caldav_type())) {
+            throw new \Sabre\DAV\Exception\Forbidden('This agenda is not planned for this type of event');
+        }
         // An event Dolibarr has already, under the identifier the phone gave it : moved from another agenda of the
         // phone, which removes it there next. The person of this agenda takes part in it instead of a copy, the
         // documents, links and report stay with it
         $known = dolical_caldav_known_event($this->user, $read['uid']);
+        // The slot of an event he sees as availabilities only, sent back : not an event to write. An event he may change,
+        // moved from an agenda to another, is the one above
+        if ($known === null && dolical_caldav_slot_uid($this->user, $read['uid'])) {
+            throw new \Sabre\DAV\Exception\Forbidden('A busy slot is not copied');
+        }
         $name  = $known !== null ? dolical_caldav_uri((int) $known->id, (string) $known->ref_ext) : '';
         // The name of an event made in Dolibarr comes back with that event only : moved from another agenda as it is
         if ($reserved && $objectUri !== $name) {
             throw new \Sabre\DAV\Exception\Forbidden('Reserved file name');
         }
         if ($known !== null) {
+            // Put in the agenda of someone else : planned there for the type of the event
+            if (!dolical_caldav_may_create($this->user, $agendaId, (string) $known->type_code)) {
+                throw new \Sabre\DAV\Exception\Forbidden('This agenda is not planned for this type of event');
+            }
             if (dolical_caldav_join($this->user, $known, $agendaId) <= 0) {
                 throw new \Sabre\DAV\Exception('The event could not be saved');
             }
@@ -523,7 +549,7 @@ class DoliCalCalDavBackend extends \Sabre\CalDAV\Backend\AbstractBackend
         if (!$this->isMine($calendarId) && !dolical_can_delete_event($this->user, $event)) {
             throw new \Sabre\DAV\Exception\Forbidden('Not allowed to delete this event');
         }
-        if (!dolical_caldav_delete($this->user, $event)) {
+        if (!dolical_caldav_delete($this->user, $event, $this->isMine($calendarId))) {
             throw new \Sabre\DAV\Exception('The event could not be deleted');
         }
         if ($isAgenda) {
