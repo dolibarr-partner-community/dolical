@@ -292,9 +292,16 @@ function dolical_caldav_url(): string
 function dolical_caldav_calendar_users(User $user): array
 {
     $ids = [(int) $user->id];
-    if (dolical_can_read_all($user)) {
-        $chosen = array_filter(array_map('intval', explode(',', (string) ($user->conf->DOLICAL_CALDAV_SHARED ?? ''))));
-        $ids    = array_merge($ids, array_intersect($chosen, array_keys(dolical_get_calendar_users($user))));
+    // The phones follow the rights of the module Agenda alone until the agendas shared to someone reach them (#197)
+    if (!dolical_access_all($user, 'read')) {
+        return $ids;
+    }
+    $chosen = array_filter(array_map('intval', explode(',', (string) ($user->conf->DOLICAL_CALDAV_SHARED ?? ''))));
+    $shown  = dolical_get_calendar_users($user);
+    foreach ($chosen as $id) {
+        if (isset($shown[$id])) {
+            $ids[] = $id;
+        }
     }
 
     return array_values(array_unique($ids));
@@ -309,7 +316,8 @@ function dolical_caldav_calendar_users(User $user): array
  */
 function dolical_caldav_calendar_teams(User $user): array
 {
-    if (!dolical_can_read_all($user)) {
+    // The phones follow the rights of the module Agenda alone until the agendas shared to someone reach them (#197)
+    if (!dolical_access_all($user, 'read')) {
         return [];
     }
     $chosen = array_map('dolical_agenda_from_key', array_map('intval', explode(',', (string) ($user->conf->DOLICAL_CALDAV_SHARED ?? ''))));
@@ -344,7 +352,9 @@ function dolical_caldav_reminders_listed(User $user, int $ownerId): bool
  */
 function dolical_caldav_writable(User $user, int $ownerId): bool
 {
-    return $ownerId === (int) $user->id || (bool) $user->hasRight('agenda', 'allactions', 'create');
+    // The server of the phones ignores the shares (dolical_access_ignore_shares()) : the rights of the module Agenda alone
+    // until the shares reach them (#197)
+    return $ownerId === (int) $user->id || dolical_access_all($user, 'plan');
 }
 
 /**
