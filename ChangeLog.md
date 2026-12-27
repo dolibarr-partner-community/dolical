@@ -2,6 +2,22 @@
 
 ## Non publié
 
+- Droits : DoliCal décide en un seul endroit ce qu'une personne voit d'un agenda et ce qu'elle peut y planifier ou
+  supprimer (`lib/dolical_access.lib.php`), au lieu de lire les droits Agenda à chaque écran. Rien ne change pour
+  l'utilisateur : ce sont toujours les droits « ses événements » et « les événements des autres ». Première étape du
+  partage des agendas (#197).
+- Partage des agendas : une page « Partage des agendas » (menu DoliCal, nouveau droit « Régler les partages des agendas »,
+  donné d'office à l'administrateur) règle qui voit l'agenda de qui, sans le droit Agenda « lire les événements des
+  autres ». Deux niveaux : « Disponibilités » (les créneaux pris, affichés « Occupé » comme un événement privé : ni
+  titre, ni lieu, ni type, ni tiers, ni participants, et l'événement ne s'ouvre pas) et « Détail » (les événements en
+  entier). L'écran d'une équipe, choisie parmi les groupes, règle les membres entre eux, les responsables et les
+  planificateurs (personnes ou groupes) ; « Autres partages » donne l'agenda d'une personne, d'un groupe ou d'un agenda
+  d'équipe à une personne ou à un groupe. Un partage à un groupe suit ses membres du moment. La recherche et les filtres
+  (type, tiers, projet) ne trouvent pas ce qu'un créneau « Occupé » cache. Un partage donne de la lecture, jamais le
+  droit de planifier ni de supprimer ; les téléphones et les écrans de l'agenda de Dolibarr ne changent pas. Qui a le droit
+  « Régler les partages des agendas » peut se donner le détail de tous les agendas. Sans
+  aucun partage, DoliCal répond comme avant. Nouvelle table, nouveau droit, nouveau menu : **réactiver le module**
+  après la mise à jour (#197).
 - Messagerie : un mail qui propose un rendez-vous affiche ses dates au-dessus de son texte, avec « libre » ou « occupé ».
   Un clic sur une date cale le rendez-vous (sujet du mail, tiers, contact et documents reconnus, rappel par défaut),
   sans formulaire et sans écrire à personne. La ligne propose ensuite « Confirmer par mail » (réponse déjà rédigée, à
