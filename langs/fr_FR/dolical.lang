@@ -820,6 +820,29 @@ DoliCalMenuNewHere         = Nouvel événement ici
 DoliCalMenuShowDay         = Afficher ce jour
 
 #
+# Go to an event - Aller à un événement (dolicalindex.php?event=)
+#
+DoliCalGotoHidden          = Cet événement est dans l'agenda de %s, qui n'est pas affiché.
+DoliCalGotoHiddenMany      = Cet événement est dans les agendas de %s, qui ne sont pas affichés.
+DoliCalGotoShow            = Afficher l'agenda de %s
+DoliCalGotoFilter          = Cet événement est masqué par un filtre du calendrier.
+DoliCalGotoNowhere          = Cet événement n'est dans aucun agenda que vous pouvez afficher.
+DoliCalGotoWeekend          = Cet événement tombe un jour qui n'est pas affiché (week-ends masqués).
+DoliCalSearchList          = Liste des résultats de la recherche
+DoliCalSearchListHelp      = Sous le champ de recherche du calendrier, la liste des événements qui correspondent : ceux des agendas affichés, puis ceux des autres agendas que vous pouvez afficher. Un clic va à l'événement, en estompant les autres et en ouvrant sa carte. La recherche continue de filtrer la période affichée.
+DoliCalSearchListMonths      = Fenêtre de la liste de recherche
+DoliCalSearchListMonthsHelp  = Mois avant et après aujourd'hui où la liste cherche d'abord ; un bouton étend la recherche à tout l'historique. 0 : toutes les dates d'un coup, sans bouton (plus lent sur un grand agenda). De 1 à 120.
+DoliCalMonthsUnit            = mois
+DoliCalSearchLoading       = Recherche…
+DoliCalSearchShown         = Agendas affichés
+DoliCalSearchOthers        = Autres agendas
+DoliCalSearchMore          = Il y en a d'autres : précisez la recherche.
+DoliCalSearchWide          = Chercher dans tout l'historique
+DoliCalSearchWideRun       = Recherche dans tout l'historique…
+DoliCalSearchNone          = Aucun événement.
+DoliCalSearchResults       = Événements trouvés
+
+#
 # Team agendas - Agendas d'équipe
 #
 DoliCalTeamAgendas              = Agendas d'équipe

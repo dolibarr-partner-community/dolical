@@ -176,7 +176,11 @@
             <div class="dolical-toolbar__spacer"></div>
             <div class="dolical-toolbar__search">
                 <i class="fas fa-search"></i>
-                <input type="search" class="dolical-filter" data-filter="search" placeholder="<?php echo dol_escape_htmltag($langs->trans('DoliCalSearchEvents')); ?>">
+                <input type="search" class="dolical-filter" data-filter="search" placeholder="<?php echo dol_escape_htmltag($langs->trans('DoliCalSearchEvents')); ?>"<?php echo !empty($calendarConfig['searchList']) ? ' autocomplete="off" role="combobox" aria-expanded="false" aria-controls="dolical-searchlist"' : ''; ?>>
+                <?php if (!empty($calendarConfig['searchList'])) : ?>
+                    <?php // The events that match, under the field (js/modules/searchlist.js) ?>
+                    <div class="dolical-searchlist" id="dolical-searchlist" role="listbox" hidden></div>
+                <?php endif; ?>
             </div>
             <div class="dolical-btn-group dolical-views">
                 <?php $viewKey = 0; ?>
@@ -221,6 +225,8 @@
                 <?php endif; ?>
             </div>
         <?php endif; ?>
+        <?php // The calendar went to an event that is not in sight : what hides it (calendar.gotoEvent()) ?>
+        <div class="dolical-gotonote" role="status" hidden></div>
         <div class="dolical-calendar"></div>
         <div class="dolical-loader"><i class="fas fa-circle-notch fa-spin"></i></div>
     </section>

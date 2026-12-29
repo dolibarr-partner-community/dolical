@@ -2,6 +2,21 @@
 
 ## Non publié
 
+- Calendrier : un réglage « Liste des résultats de la recherche » (désactivé par défaut) ouvre sous le champ de recherche
+  la liste des événements qui correspondent : ceux des agendas affichés, puis ceux des autres agendas que l'on peut
+  afficher, les à venir du plus proche puis les passés du plus récent, 20 au plus par groupe. Un clic va à l'événement,
+  estompe les autres et ouvre sa carte. La recherche continue de filtrer la période affichée. Pas de réactivation.
+  La liste cherche d'abord 12 mois avant et après aujourd'hui (réglage « Fenêtre de la liste de recherche », de 1 à 120
+  mois, 0 pour toutes les dates d'un coup) ; un bouton « Chercher dans tout l'historique » étend la recherche quand un
+  groupe n'est pas plein.
+  Pour les modules qui se branchent sur `dolicalcalendar` (`printFieldListFrom`, `printFieldListWhere`,
+  `completeDolicalEvents`), `ajax/eventsearch.php` les appelle aussi : `start` et `end` y valent la même date et le
+  paramètre `page` donne la direction.
+- Calendrier : `dolicalindex.php?event=<id>` ouvre le calendrier sur la date de l'événement (sa semaine, son jour, son
+  mois, son heure en vue), au lieu de la semaine courante ; `&card=0` ne rouvre pas sa carte, `&highlight=1` estompe les
+  autres événements jusqu'au prochain clic. Dans l'agenda d'une personne non affichée, une note propose de l'afficher (la
+  carte s'ouvre tout de suite) ; un filtre, ou un week-end masqué, qui le cache est dit aussi. Les liens existants (invitations, copie du lien de la carte…) en profitent sans
+  changer. Pas de nouveau script : aucune réactivation.
 - Messagerie : un mail qui propose un rendez-vous affiche ses dates au-dessus de son texte, avec « libre » ou « occupé ».
   Un clic sur une date cale le rendez-vous (sujet du mail, tiers, contact et documents reconnus, rappel par défaut),
   sans formulaire et sans écrire à personne. La ligne propose ensuite « Confirmer par mail » (réponse déjà rédigée, à

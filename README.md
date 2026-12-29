@@ -274,6 +274,74 @@ Un agenda qui n'appartient à personne : réunions d'équipe, salons, congés de
   comme la suppression native et sans prévenir les participants. Les participants ajoutés par une réimportation à des
   rendez-vous déjà présents ne sont pas retirés.
 
+## L'adresse du calendrier
+
+`dolicalindex.php` lit dans son adresse :
+
+- `view` (`day`, `week`, `team`, `month`, `list`) et `users` (ids des personnes affichées, la clé négative d'un agenda
+  d'équipe) : la vue et les personnes de cette ouverture (comme toujours, le navigateur les retient au prochain
+  changement de vue, de filtre ou de personnes, pas à l'ouverture) ;
+- `event=<id>` : le calendrier s'ouvre sur la période qui contient le début de l'événement, dans la vue qu'il aurait eue
+  de toute façon (celle gardée par le navigateur, sinon la vue par défaut ; sur un téléphone la Semaine et l'Équipe
+  deviennent la liste ; `view` l'emporte sur tout cela, téléphone compris). Les vues Jour et Semaine montrent son heure,
+  le mois son mois, la liste les deux semaines de son jour. La date n'est pas gardée par le navigateur, et l'ouverture
+  ne change ni la vue ni les personnes qu'il retient ;
+- `card=0` : ne pas ouvrir la carte de l'événement (ouverte par défaut, accrochée à son bloc dans la grille, au centre
+  quand il n'y est pas dessiné) ;
+- `highlight=1` : estomper tous les autres événements, les siens restant normaux (tous ses blocs, il peut être dessiné
+  dans plusieurs colonnes). Cela dure jusqu'au prochain clic dans le calendrier, ou jusqu'à un changement de période, de
+  vue ou de personnes, et survit au rafraîchissement discret toutes les 2 minutes.
+
+Quand l'événement est dans l'agenda de quelqu'un qui n'est pas affiché, une note au-dessus du calendrier le dit, avec un
+bouton qui affiche cet agenda (comme une case cochée, le navigateur le garde) ; la carte s'ouvre tout de suite, au
+centre, puis se pose sur le bloc une fois l'agenda affiché. La note ne nomme que des agendas que l'utilisateur peut
+afficher ; quand l'événement n'est dans aucun d'eux, elle le dit sans nom (« aucun agenda que vous pouvez afficher »),
+et la page ne reçoit le nom de personne d'autre. Une note le dit aussi quand l'événement tombe un week-end masqué par le
+réglage, ou quand un filtre le masque. Dans le mois, un événement derrière « N de plus » n'est pas masqué par un filtre
+: le « N de plus » de son jour est entouré. Un événement qui n'existe pas, que l'utilisateur ne peut pas lire, ou dont
+un module refuse la carte (le crochet `doActions` du contexte `dolicalevent`, interrogé avec la vue `card` comme le fait
+`ajax/event.php`), ne donne à la page aucune date ni aucun agenda : elle se comporte comme avant (la carte essaie, «
+introuvable »). Ouvert depuis un mail de la messagerie (`inboxctx`) dont le mail contient des dates, le calendrier garde
+la date du mail ; sans date dans le mail, il va à l'événement.
+
+`card` et `highlight` ne sont lus que par cette page, jamais par le calendrier d'une autre page (voir plus bas).
+
+## La liste des résultats de la recherche
+
+Un réglage de la page de configuration (« Liste des résultats de la recherche », `DOLICAL_SEARCH_LIST`, désactivé par
+défaut) ajoute, sous le champ de recherche du calendrier, la liste des événements qui correspondent. Le champ continue de
+filtrer la période affichée, comme toujours ; sans le réglage, la page, sa configuration et la recherche sont ceux
+d'avant, aucun script ni point d'accès de la liste n'est chargé.
+
+- Deux groupes : les événements des agendas affichés (cochés), puis ceux des autres agendas que l'utilisateur peut
+  afficher, agendas d'équipe compris. Un événement d'un agenda affiché n'est pas répété dans le second groupe.
+- La liste cherche d'abord dans une fenêtre autour d'aujourd'hui : par défaut 12 mois avant et 12 mois après (réglage
+  « Fenêtre de la liste de recherche », `DOLICAL_SEARCH_LIST_MONTHS`, de 1 à 120 mois, lu avec 12 par défaut, sans
+  réactivation). Les bornes sont des intervalles sur `datep`, qui reste indexé. Un bouton « Chercher dans tout
+  l'historique » en bas de la liste refait la même recherche sur toutes les dates ; il n'apparaît que lorsqu'il peut
+  changer quelque chose (un groupe a moins de 20 événements et pas de ligne « il y en a d'autres » dans la fenêtre),
+  se choisit aux flèches et à Entrée comme une ligne, et disparaît ensuite ; un nouveau texte repart de la fenêtre.
+  À 0, la liste cherche toutes les dates d'un coup et le bouton n'existe pas (plus lent sur un grand agenda).
+  `ajax/eventsearch.php` prend `scope` (`window` par défaut, `all` : valeur fixe). Un événement encore en cours,
+  commencé avant la fenêtre de plus que le plus long événement, n'est trouvé que par le bouton.
+- Dans chaque groupe, les événements à venir du plus proche au plus lointain, puis les passés du plus récent au plus
+  ancien, 20 au plus, avec une ligne « Il y en a d'autres : précisez la recherche ». Un événement est à venir tant qu'il
+  n'est pas fini. Chaque ligne donne la date et l'heure (ou « Toute la journée »), le titre, le tiers, et les agendas avec
+  leur couleur.
+- Un clic, ou Entrée après les flèches haut et bas (Échap ferme la liste), va à l'événement comme `?event=&highlight=1`
+  (`calendar.gotoEvent()`) : sa date dans la vue courante, les autres événements estompés, sa carte ouverte. Un événement
+  du second groupe passe par la note et son bouton d'affichage de l'agenda.
+- La recherche de la liste commence à 2 caractères et lit 100 caractères au plus ; le champ filtre la période comme
+  toujours, quelle que soit la longueur. Un événement en cours, commencé il y a plus longtemps que le plus long
+  événement (`DOLICAL_LONGEST_EVENT_DAYS`), est rangé avec les passés.
+- Mêmes champs et mêmes règles d'accès que la recherche de la période : titre, lieu, tiers, projet ; un événement privé
+  d'un autre ne correspond jamais sur ce qu'il cache ; les filtres de la colonne de gauche (événements automatiques,
+  relances, état, type) s'appliquent à la liste. `dolical_search_events()` interroge `dolical_fetch_events()` par pages
+  de SQL (tri et limite en SQL), donc toute règle d'accès ajoutée à celui-ci vaut pour la liste.
+- `ajax/eventsearch.php` ne rend, pour chaque événement, que ce que le calendrier en montre et ce dont
+  `calendar.gotoEvent()` a besoin ; les agendas que l'utilisateur ne peut pas afficher n'y sont pas nommés. Il répond 404
+  tant que le réglage est coupé.
+
 ## Un événement seul, dans une fenêtre
 
 `view/dolical_event.php` montre un événement sans le calendrier : son formulaire (`action=create` avec les mêmes
@@ -505,13 +573,16 @@ l'activation).
 
 | Contexte | Pages | Hooks |
 | --- | --- | --- |
-| `dolicalcalendar` | `dolicalindex.php`, `ajax/events.php` | `addHtmlHeader`, `printFieldListFrom`, `printFieldListWhere`, `completeDolicalEvents` |
+| `dolicalcalendar` | `dolicalindex.php`, `ajax/events.php`, `ajax/eventsearch.php` | `addHtmlHeader`, `printFieldListFrom`, `printFieldListWhere`, `completeDolicalEvents` |
 | `dolicalevent` | `view/dolical_event.php`, `ajax/event.php` | `addHtmlHeader`, `doActions`, `formObjectOptions`, `addMoreActionsButtons` |
 
 - **Scripts et styles** : `addHtmlHeader` sur le calendrier et sur la page d'un événement seul.
 - **Événements lus** : `printFieldListFrom` et `printFieldListWhere` complètent la requête du calendrier comme dans
   l'agenda de Dolibarr (`llx_actioncomm as a`), la condition commençant par ` AND ` ; une jointure ne doit pas
-  multiplier les lignes. Paramètres : `start` et `end` (timestamps), `userIds`, `filters`.
+  multiplier les lignes. Paramètres : `start` et `end` (timestamps), `userIds`, `filters`. Pour la liste des résultats de
+  la recherche (`ajax/eventsearch.php`), il n'y a pas de période : `start` et `end` valent tous deux la date à partir de
+  laquelle la page est lue, et `page` donne `direction` (`upcoming` ou `past`) et `from` ; `page` est absent du
+  calendrier.
 - **Événements complétés** : `completeDolicalEvents` reçoit dans `$parameters['events']`, par référence, les événements
   indexés par leur id. `cssClass` ajoute des classes CSS à l'événement dans toutes les vues (noms simples : lettres,
   chiffres, `-` et `_`) ; les autres clés arrivent telles quelles au navigateur.
